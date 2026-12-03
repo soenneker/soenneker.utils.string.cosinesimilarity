@@ -44,6 +44,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.836" />
+        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.837" />
     </ItemGroup>
 </Project>
