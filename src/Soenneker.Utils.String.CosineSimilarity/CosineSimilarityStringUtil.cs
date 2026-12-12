@@ -35,48 +35,24 @@ public static class CosineSimilarityStringUtil
         if (s1 == s2)
             return 1;
 
-        Dictionary<string, int> vector1 = GetWordVector(s1);
-        Dictionary<string, int> vector2 = GetWordVector(s2);
+        var counts = new Dictionary<string, (int First, int Second)>(StringComparer.OrdinalIgnoreCase);
+        double firstSquared = Accumulate(s1, counts, false, out _);
+        if (firstSquared == 0)
+            return 0;
 
-        double dotProduct = 0;
-        double magnitude1 = 0;
-        double magnitude2 = 0;
+        double secondSquared = Accumulate(s2, counts, true, out double dotProduct);
+        if (secondSquared == 0)
+            return 0;
 
-        Dictionary<string, int> smaller = vector1.Count <= vector2.Count ? vector1 : vector2;
-        Dictionary<string, int> larger = ReferenceEquals(smaller, vector1) ? vector2 : vector1;
-
-        foreach (KeyValuePair<string, int> pair in smaller)
-        {
-            if (larger.TryGetValue(pair.Key, out int otherCount))
-                dotProduct += (double) pair.Value * otherCount;
-        }
-
-        foreach (KeyValuePair<string, int> pair in vector1)
-        {
-            magnitude1 += (double) pair.Value * pair.Value;
-        }
-
-        foreach (KeyValuePair<string, int> pair in vector2)
-        {
-            magnitude2 += (double) pair.Value * pair.Value;
-        }
-
-        magnitude1 = Math.Sqrt(magnitude1);
-        magnitude2 = Math.Sqrt(magnitude2);
-
-        if (magnitude1 == 0 || magnitude2 == 0)
-        {
-            return 0; // To handle division by zero
-        }
-
-        return dotProduct / (magnitude1 * magnitude2);
+        return Math.Min(1, dotProduct / (Math.Sqrt(firstSquared) * Math.Sqrt(secondSquared)));
     }
 
-    private static Dictionary<string, int> GetWordVector(string value)
+    private static double Accumulate(ReadOnlySpan<char> span, Dictionary<string, (int First, int Second)> counts,
+        bool second, out double dotProduct)
     {
-        var wordVector = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> lookup = wordVector.GetAlternateLookup<ReadOnlySpan<char>>();
-        ReadOnlySpan<char> span = value;
+        var lookup = counts.GetAlternateLookup<ReadOnlySpan<char>>();
+        double squared = 0;
+        dotProduct = 0;
         var index = 0;
 
         while (index < span.Length)
@@ -93,10 +69,16 @@ public static class CosineSimilarityStringUtil
 
             ReadOnlySpan<char> word = span[start..index];
 
-            ref int count = ref CollectionsMarshal.GetValueRefOrAddDefault(lookup, word, out _);
+            ref var pair = ref CollectionsMarshal.GetValueRefOrAddDefault(lookup, word, out _);
+            if (second)
+                dotProduct += pair.First;
+
+            // Incrementing a frequency from n to n+1 adds 2n+1 to its squared magnitude.
+            ref int count = ref (second ? ref pair.Second : ref pair.First);
+            squared += 2d * count + 1;
             count++;
         }
 
-        return wordVector;
+        return squared;
     }
 }

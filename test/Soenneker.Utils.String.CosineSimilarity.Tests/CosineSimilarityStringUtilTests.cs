@@ -13,6 +13,12 @@ public class CosineSimilarityStringUtilTests : HostedUnitTest
     }
 
     [Test]
+    public void Duplicate_words_and_mixed_case_have_their_full_weight()
+    {
+        CosineSimilarityStringUtil.CalculateSimilarity("A a b", "a B b").Should().BeApproximately(0.8, 1e-12);
+    }
+
+    [Test]
     [Arguments("", "", 1)]
     [Arguments("abc", "", 0)]
     [Arguments("", "xyz", 0)]
