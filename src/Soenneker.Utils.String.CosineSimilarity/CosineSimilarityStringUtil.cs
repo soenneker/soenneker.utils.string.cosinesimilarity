@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-using System.Collections.Generic;
 using System.Diagnostics.Contracts;
 using System;
 
@@ -35,22 +33,44 @@ public static class CosineSimilarityStringUtil
         if (s1 == s2)
             return 1;
 
-        var counts = new Dictionary<string, (int First, int Second)>(StringComparer.OrdinalIgnoreCase);
-        double firstSquared = Accumulate(s1, counts, false, out _);
-        if (firstSquared == 0)
+        if (s1.AsSpan().IsEmpty || s2.AsSpan().IsEmpty)
             return 0;
 
-        double secondSquared = Accumulate(s2, counts, true, out double dotProduct);
-        if (secondSquared == 0)
-            return 0;
+        if (IsSingleWord(s1) && IsSingleWord(s2))
+            return string.Equals(s1, s2, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
-        return Math.Min(1, dotProduct / (Math.Sqrt(firstSquared) * Math.Sqrt(secondSquared)));
+        var counts = new TokenMap((long)s1.AsSpan().Length + s2.AsSpan().Length);
+        try
+        {
+            double firstSquared = Accumulate(s1.AsMemory(), ref counts, false, out _);
+            if (firstSquared == 0)
+                return 0;
+
+            double secondSquared = Accumulate(s2.AsMemory(), ref counts, true, out double dotProduct);
+            if (secondSquared == 0)
+                return 0;
+
+            return Math.Min(1, dotProduct / (Math.Sqrt(firstSquared) * Math.Sqrt(secondSquared)));
+        }
+        finally
+        {
+            counts.Release();
+        }
     }
 
-    private static double Accumulate(ReadOnlySpan<char> span, Dictionary<string, (int First, int Second)> counts,
+    private static bool IsSingleWord(ReadOnlySpan<char> text)
+    {
+        foreach (char character in text)
+            if (char.IsWhiteSpace(character))
+                return false;
+
+        return true;
+    }
+
+    private static double Accumulate(ReadOnlyMemory<char> text, ref TokenMap counts,
         bool second, out double dotProduct)
     {
-        var lookup = counts.GetAlternateLookup<ReadOnlySpan<char>>();
+        ReadOnlySpan<char> span = text.Span;
         double squared = 0;
         dotProduct = 0;
         var index = 0;
@@ -67,9 +87,9 @@ public static class CosineSimilarityStringUtil
             if (start == index)
                 continue;
 
-            ReadOnlySpan<char> word = span[start..index];
+            ReadOnlyMemory<char> word = text[start..index];
 
-            ref var pair = ref CollectionsMarshal.GetValueRefOrAddDefault(lookup, word, out _);
+            ref var pair = ref counts.GetOrAdd(word);
             if (second)
                 dotProduct += pair.First;
 
