@@ -1,52 +1,91 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
+using System.Buffers;
 
 namespace Soenneker.Utils.String.CosineSimilarity;
 
 internal ref struct TokenMap
 {
-    // Retain at most one small, empty table per worker. A large comparison
-    // must not permanently size the worker's cache for its largest input.
-    [ThreadStatic]
-    private static Dictionary<ReadOnlyMemory<char>, (int First, int Second)>? _spare;
-
-    private TokenBuffer _buffer;
+    private readonly ReadOnlySpan<char> _first;
+    private readonly ReadOnlySpan<char> _second;
+    private Span<TokenEntry> _entries;
+    private TokenEntry[]? _rented;
     private int _count;
-    private readonly Dictionary<ReadOnlyMemory<char>, (int First, int Second)>? _dictionary;
 
-    internal TokenMap(long combinedLength)
+    internal TokenMap(ReadOnlySpan<char> first, ReadOnlySpan<char> second, Span<TokenEntry> entries)
     {
-        if (combinedLength <= 32)
-            return;
-
-        _dictionary = _spare ?? new Dictionary<ReadOnlyMemory<char>, (int First, int Second)>(7, TokenComparer.Instance);
-        _spare = null;
+        _first = first;
+        _second = second;
+        _entries = entries;
+        entries.Clear();
     }
 
     internal readonly void Release()
     {
-        if (_dictionary is null || _dictionary.EnsureCapacity(0) > 256)
-            return;
-
-        _dictionary.Clear();
-        _spare = _dictionary;
+        if (_rented is not null)
+            ArrayPool<TokenEntry>.Shared.Return(_rented);
     }
 
-    [UnscopedRef]
-    internal ref (int First, int Second) GetOrAdd(ReadOnlyMemory<char> word)
+    internal ref (int First, int Second) GetOrAdd(ReadOnlySpan<char> word, int start, bool second)
     {
-        if (_dictionary is not null)
-            return ref CollectionsMarshal.GetValueRefOrAddDefault(_dictionary, word, out _);
-
-        for (var i = 0; i < _count; i++)
+        // Zero marks an empty slot. Complemented offsets distinguish the second input, including offset zero.
+        int hash = string.GetHashCode(word, StringComparison.OrdinalIgnoreCase) | int.MinValue;
+        int mask = _entries.Length - 1;
+        int slot = hash & mask;
+        while (true)
         {
-            if (TokenComparer.Instance.Equals(_buffer[i].Key, word))
-                return ref _buffer[i].Value;
+            ref TokenEntry entry = ref _entries[slot];
+            if (entry.Hash == 0)
+            {
+                if (_count >= _entries.Length - (_entries.Length >> 2))
+                {
+                    Grow();
+                    mask = _entries.Length - 1;
+                    slot = hash & mask;
+                    continue;
+                }
+
+                entry.Hash = hash;
+                entry.Start = second ? ~start : start;
+                entry.Length = word.Length;
+                _count++;
+                return ref entry.Value;
+            }
+
+            if (entry.Hash == hash && entry.Length == word.Length)
+            {
+                int offset = entry.Start;
+                ReadOnlySpan<char> key = offset < 0 ? _second.Slice(~offset, word.Length) : _first.Slice(offset, word.Length);
+                if (key.Equals(word, StringComparison.OrdinalIgnoreCase))
+                    return ref entry.Value;
+            }
+
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    private void Grow()
+    {
+        int size = _entries.Length == 32 && (long)_first.Length + _second.Length >= 512
+            ? 256
+            : checked(_entries.Length * 2);
+        TokenEntry[] next = ArrayPool<TokenEntry>.Shared.Rent(size);
+        Span<TokenEntry> entries = next.AsSpan(0, size);
+        entries.Clear();
+        int mask = size - 1;
+        foreach (ref readonly TokenEntry entry in _entries)
+        {
+            if (entry.Hash == 0)
+                continue;
+
+            int slot = entry.Hash & mask;
+            while (entries[slot].Hash != 0)
+                slot = (slot + 1) & mask;
+
+            entries[slot] = entry;
         }
 
-        _buffer[_count].Key = word;
-        return ref _buffer[_count++].Value;
+        Release();
+        _entries = entries;
+        _rented = next;
     }
 }

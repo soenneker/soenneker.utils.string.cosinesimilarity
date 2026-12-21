@@ -13,6 +13,33 @@ public class CosineSimilarityStringUtilTests : HostedUnitTest
     }
 
     [Test]
+    [Arguments(24)]
+    [Arguments(25)]
+    [Arguments(513)]
+    public void Counts_survive_table_growth_and_reuse(int size)
+    {
+        var words = new string[size];
+        for (int i = 0; i < size; i++)
+            words[i] = "w" + i;
+
+        string first = string.Join(" ", words);
+        string second = string.Join(" ", words, 1, size - 1) + " extra";
+        double expected = (size - 1d) / size;
+        for (int i = 0; i < 3; i++)
+        {
+            CosineSimilarityStringUtil.CalculateSimilarity(first, second).Should().BeApproximately(expected, 1e-12);
+            CosineSimilarityStringUtil.CalculateSimilarity(second, first).Should().BeApproximately(expected, 1e-12);
+        }
+    }
+
+    [Test]
+    public void Repeated_words_keep_exact_boundaries_and_case_insensitive_weights()
+    {
+        string input = "  A A\tA\u2003aa   ";
+        CosineSimilarityStringUtil.CalculateSimilarity(input, "a aa aa").Should().BeApproximately(5d / System.Math.Sqrt(50), 1e-12);
+    }
+
+    [Test]
     public void Duplicate_words_and_mixed_case_have_their_full_weight()
     {
         CosineSimilarityStringUtil.CalculateSimilarity("A a b", "a B b").Should().BeApproximately(0.8, 1e-12);

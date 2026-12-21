@@ -41,16 +41,12 @@ public static class CosineSimilarityStringUtil
         if (IsSingleWord(first) && IsSingleWord(second))
             return first.Equals(second, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
-        var counts = new TokenMap((long)s1.AsSpan().Length + s2.AsSpan().Length);
+        var counts = new TokenMap(first, second, stackalloc TokenEntry[32]);
         try
         {
-            double firstSquared = Accumulate(s1.AsMemory(), ref counts, false, out _);
-            if (firstSquared == 0)
-                return 0;
+            double firstSquared = Accumulate(first, ref counts, false, out _);
 
-            double secondSquared = Accumulate(s2.AsMemory(), ref counts, true, out double dotProduct);
-            if (secondSquared == 0)
-                return 0;
+            double secondSquared = Accumulate(second, ref counts, true, out double dotProduct);
 
             return Math.Min(1, dotProduct / (Math.Sqrt(firstSquared) * Math.Sqrt(secondSquared)));
         }
@@ -62,6 +58,15 @@ public static class CosineSimilarityStringUtil
 
     private static bool IsSingleWord(ReadOnlySpan<char> text)
     {
+        if (text.Length >= 32)
+        {
+            int first = text.IndexOfAnyExceptInRange('!', '~');
+            if (first < 0)
+                return true;
+
+            text = text[first..];
+        }
+
         foreach (char character in text)
             if (char.IsWhiteSpace(character))
                 return false;
@@ -69,10 +74,9 @@ public static class CosineSimilarityStringUtil
         return true;
     }
 
-    private static double Accumulate(ReadOnlyMemory<char> text, ref TokenMap counts,
+    private static double Accumulate(ReadOnlySpan<char> span, ref TokenMap counts,
         bool second, out double dotProduct)
     {
-        ReadOnlySpan<char> span = text.Span;
         double squared = 0;
         dotProduct = 0;
         var index = 0;
@@ -80,18 +84,30 @@ public static class CosineSimilarityStringUtil
         while (index < span.Length)
         {
             while (index < span.Length && char.IsWhiteSpace(span[index]))
+            {
                 index++;
+                if (index < span.Length && span[index] == ' ')
+                {
+                    int skip = span[index..].IndexOfAnyExcept(' ');
+                    index = skip < 0 ? span.Length : index + skip;
+                }
+            }
+
+            if (index == span.Length)
+                break;
 
             int start = index;
+            if (span.Length - start >= 32)
+            {
+                int end = span[start..].IndexOfAnyExceptInRange('!', '~');
+                index = end < 0 ? span.Length : start + end;
+            }
+
             while (index < span.Length && !char.IsWhiteSpace(span[index]))
                 index++;
 
-            if (start == index)
-                continue;
-
-            ReadOnlyMemory<char> word = text[start..index];
-
-            ref var pair = ref counts.GetOrAdd(word);
+            ReadOnlySpan<char> word = span[start..index];
+            ref var pair = ref counts.GetOrAdd(word, start, second);
             if (second)
                 dotProduct += pair.First;
 
@@ -99,6 +115,21 @@ public static class CosineSimilarityStringUtil
             ref int count = ref (second ? ref pair.Second : ref pair.First);
             squared += 2d * count + 1;
             count++;
+
+            // Repeated words keep the same frequency entry and addition order.
+            while (span.Length - index > word.Length && span[index + word.Length] == word[^1])
+            {
+                int end = index + 1 + word.Length;
+                if ((end < span.Length && !char.IsWhiteSpace(span[end])) || !span.Slice(index + 1, word.Length).SequenceEqual(word))
+                    break;
+
+                index = end;
+                if (second)
+                    dotProduct += pair.First;
+
+                squared += 2d * count + 1;
+                count++;
+            }
         }
 
         return squared;
