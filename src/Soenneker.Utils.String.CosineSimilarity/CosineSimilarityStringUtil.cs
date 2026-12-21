@@ -33,11 +33,13 @@ public static class CosineSimilarityStringUtil
         if (s1 == s2)
             return 1;
 
-        if (s1.AsSpan().IsEmpty || s2.AsSpan().IsEmpty)
+        ReadOnlySpan<char> first = s1.AsSpan().Trim();
+        ReadOnlySpan<char> second = s2.AsSpan().Trim();
+        if (first.IsEmpty || second.IsEmpty)
             return 0;
 
-        if (IsSingleWord(s1) && IsSingleWord(s2))
-            return string.Equals(s1, s2, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        if (IsSingleWord(first) && IsSingleWord(second))
+            return first.Equals(second, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
         var counts = new TokenMap((long)s1.AsSpan().Length + s2.AsSpan().Length);
         try
