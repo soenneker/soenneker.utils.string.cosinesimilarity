@@ -13,6 +13,31 @@ public class CosineSimilarityStringUtilTests : HostedUnitTest
     }
 
     [Test]
+    public void Shared_suffix_keeps_partial_words_and_repeated_tokens()
+    {
+        string tail = string.Join(" ", System.Linq.Enumerable.Range(0, 500));
+        string left = "apple 1 2 " + tail;
+        string right = "pineapple 2 1 " + tail;
+        double expected = 506d / (System.Math.Sqrt(507d) * System.Math.Sqrt(507d));
+        CosineSimilarityStringUtil.CalculateSimilarity(left, right).Should().Be(expected);
+        CosineSimilarityStringUtil.CalculateSimilarity(right, left).Should().Be(expected);
+    }
+
+    [Test]
+    [Arguments(256)]
+    [Arguments(1024)]
+    [Arguments(4096)]
+    public void Large_vocabularies_keep_shared_entries_after_growth(int length)
+    {
+        string left = string.Join(" ", System.Linq.Enumerable.Range(0, length));
+        string right = string.Join(" ", System.Linq.Enumerable.Range(length / 2, length));
+        double expected = (length / 2d) / (System.Math.Sqrt(length) * System.Math.Sqrt(length));
+
+        CosineSimilarityStringUtil.CalculateSimilarity(left, right).Should().Be(expected);
+        CosineSimilarityStringUtil.CalculateSimilarity(right, left).Should().Be(expected);
+    }
+
+    [Test]
     [Arguments(64)]
     [Arguments(65)]
     [Arguments(513)]

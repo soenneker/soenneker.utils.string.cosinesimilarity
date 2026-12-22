@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Numerics;
 
 namespace Soenneker.Utils.String.CosineSimilarity;
 
@@ -63,11 +64,35 @@ internal ref struct TokenMap
         }
     }
 
+    private static int EstimateWords(ReadOnlySpan<char> sample)
+    {
+        int spaces = sample.Count(' ');
+        if (spaces < 192)
+            return spaces + 1;
+
+        // Repeating passages can have many separators but few distinct words.
+        // Limit the estimate to the first passage when its opening block repeats.
+        const int block = 64;
+        int repeat = sample[block..].IndexOf(sample[..block]);
+        return repeat < 0 ? spaces + 1 : sample[..(block + repeat)].Count(' ') + 1;
+    }
+
     private void Grow()
     {
         int size = _entries.Length == 32 && (long)_first.Length + _second.Length >= 512
             ? 256
             : checked(_entries.Length * 2);
+        // Wait for 192 distinct tokens before estimating demand. Bound the scan and the speculative rental.
+        if (_entries.Length == 256)
+        {
+            ReadOnlySpan<char> first = _first[..Math.Min(_first.Length, 4096)];
+            ReadOnlySpan<char> second = _second[..Math.Min(_second.Length, 4096)];
+            int common = first.CommonPrefixLength(second);
+            int words = EstimateWords(first) + EstimateWords(second[common..]);
+            // The map grows at 75% occupancy. Space counts only guide capacity, never tokenization.
+            size = Math.Clamp((int)BitOperations.RoundUpToPowerOf2((uint)(words * 4 + 2) / 3), 512, 2048);
+        }
+
         TokenEntry[] next = ArrayPool<TokenEntry>.Shared.Rent(size);
         Span<TokenEntry> entries = next.AsSpan(0, size);
         entries.Clear();

@@ -59,6 +59,18 @@ public static class CosineSimilarityStringUtil
                 }
             }
 
+            if (first.Length <= (1 << 23) && second.Length <= (1 << 23) &&
+                first.Length - start >= 128 && second.Length - start >= 128 && first[^1] == second[^1])
+            {
+                int suffix = SharedSuffix(first[start..], second[start..]);
+                if (suffix > 0)
+                {
+                    shared += Accumulate(first, ref counts, false, out _, first.Length - suffix, true);
+                    first = first[..^(suffix + 1)];
+                    second = second[..^(suffix + 1)];
+                }
+            }
+
             double firstSquared = shared + Accumulate(first, ref counts, false, out double firstDot, start);
             double secondSquared = shared + Accumulate(second, ref counts, true, out double secondDot, start);
             double dotProduct = shared + firstDot + secondDot;
@@ -87,6 +99,23 @@ public static class CosineSimilarityStringUtil
                 return false;
 
         return true;
+    }
+
+    // Compare whole blocks from the end, then split at a shared separator so partial words stay in the middle.
+    private static int SharedSuffix(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
+    {
+        const int block = 128;
+        int limit = Math.Min(first.Length, second.Length);
+        int length = 0;
+        while (limit - length >= block &&
+               first.Slice(first.Length - length - block, block).SequenceEqual(second.Slice(second.Length - length - block, block)))
+            length += block;
+
+        if (length == 0)
+            return 0;
+
+        int separator = first[^length..].IndexOf(' ');
+        return separator < 0 ? 0 : length - separator - 1;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
