@@ -80,4 +80,12 @@ public class CosineSimilarityStringUtilTests : HostedUnitTest
 
         similarityPercentage.Should().BeApproximately(expectedPercentage, 0.001);
     }
+
+    [Test]
+    public void Repeated_words_stop_at_partial_matches_and_repeated_spaces()
+    {
+        string run = string.Concat(System.Linq.Enumerable.Repeat("abc ", 64));
+        double score = CosineSimilarityStringUtil.CalculateSimilarity(run + "abcd  abc", "abc abcd");
+        score.Should().BeApproximately(66d / (System.Math.Sqrt(4226) * System.Math.Sqrt(2)), 1e-12);
+    }
 }

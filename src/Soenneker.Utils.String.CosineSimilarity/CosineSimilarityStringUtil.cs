@@ -1,5 +1,6 @@
 using System.Diagnostics.Contracts;
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Soenneker.Utils.String.CosineSimilarity;
 
@@ -74,6 +75,7 @@ public static class CosineSimilarityStringUtil
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static double Accumulate(ReadOnlySpan<char> span, ref TokenMap counts,
         bool second, out double dotProduct)
     {
@@ -116,7 +118,7 @@ public static class CosineSimilarityStringUtil
             squared += 2d * count + 1;
             count++;
 
-            // Repeated words keep the same frequency entry and addition order.
+            // Match adjacent words even when their whitespace separators differ.
             while (span.Length - index > word.Length && span[index + word.Length] == word[^1])
             {
                 int end = index + 1 + word.Length;
@@ -129,6 +131,24 @@ public static class CosineSimilarityStringUtil
 
                 squared += 2d * count + 1;
                 count++;
+
+                // After three copies, batch only if sums remain exact in a double.
+                // At most 2^22 words here and 2^30 on the other side bound the dot product by 2^52.
+                // Only count complete word + separator pairs, leaving the final word for the loop.
+                if (index - start > 2 * word.Length + 1 && span.Length - index >= 32 && span.Length <= (1 << 23))
+                {
+                    int stride = word.Length + 1;
+                    ReadOnlySpan<char> tail = span[(index + 1)..];
+                    int repeats = tail.CommonPrefixLength(span[(index + 1 - stride)..]) / stride;
+                    if (repeats != 0)
+                    {
+                        index += repeats * stride;
+                        if (second)
+                            dotProduct += (double)repeats * pair.First;
+                        squared += repeats * (2d * count + repeats);
+                        count += repeats;
+                    }
+                }
             }
         }
 
