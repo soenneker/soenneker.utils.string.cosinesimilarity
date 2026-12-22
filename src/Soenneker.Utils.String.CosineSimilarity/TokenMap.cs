@@ -47,16 +47,17 @@ internal ref struct TokenMap
 
                 entry.Hash = hash;
                 entry.Start = second ? ~start : start;
-                entry.Length = word.Length;
                 _count++;
                 return ref entry.Value;
             }
 
-            if (entry.Hash == hash && entry.Length == word.Length)
+            if (entry.Hash == hash)
             {
                 int offset = entry.Start;
-                ReadOnlySpan<char> key = offset < 0 ? _second.Slice(~offset, word.Length) : _first.Slice(offset, word.Length);
-                if (key.Equals(word, StringComparison.OrdinalIgnoreCase))
+                // Check the original word boundary on a hash hit instead of storing a length in every slot.
+                ReadOnlySpan<char> tail = offset < 0 ? _second[~offset..] : _first[offset..];
+                if ((tail.Length == word.Length || tail.Length > word.Length && char.IsWhiteSpace(tail[word.Length])) &&
+                    tail[..word.Length].Equals(word, StringComparison.OrdinalIgnoreCase))
                     return ref entry.Value;
             }
 

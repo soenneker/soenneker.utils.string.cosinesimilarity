@@ -13,6 +13,15 @@ public class CosineSimilarityStringUtilTests : HostedUnitTest
     }
 
     [Test]
+    public void Equivalent_words_match_at_unicode_separators_and_end_of_input()
+    {
+        const string first = "alpha\u2002alphabet\tbeta";
+        const string second = "BETA\nALPHA\u00a0Alphabet";
+        CosineSimilarityStringUtil.CalculateSimilarity(first, second).Should().BeApproximately(1d, 1e-14);
+        CosineSimilarityStringUtil.CalculateSimilarity(second, first).Should().BeApproximately(1d, 1e-14);
+    }
+
+    [Test]
     public void Shared_suffix_keeps_partial_words_and_repeated_tokens()
     {
         string tail = string.Join(" ", System.Linq.Enumerable.Range(0, 500));
