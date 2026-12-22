@@ -45,9 +45,23 @@ public static class CosineSimilarityStringUtil
         var counts = new TokenMap(first, second, stackalloc TokenEntry[32]);
         try
         {
-            double firstSquared = Accumulate(first, ref counts, false, out _);
+            int start = 0;
+            double shared = 0;
+            // Split only at a shared separator and keep all regrouped sums exact in a double.
+            if (first.Length is >= 128 and <= (1 << 23) && second.Length is >= 128 and <= (1 << 23) && first[0] == second[0])
+            {
+                int prefix = first.CommonPrefixLength(second);
+                if (prefix >= 128)
+                {
+                    start = first[..prefix].LastIndexOf(' ') + 1;
+                    if (start > 0)
+                        shared = Accumulate(first[..start], ref counts, false, out _, 0, true);
+                }
+            }
 
-            double secondSquared = Accumulate(second, ref counts, true, out double dotProduct);
+            double firstSquared = shared + Accumulate(first, ref counts, false, out double firstDot, start);
+            double secondSquared = shared + Accumulate(second, ref counts, true, out double secondDot, start);
+            double dotProduct = shared + firstDot + secondDot;
 
             return Math.Min(1, dotProduct / (Math.Sqrt(firstSquared) * Math.Sqrt(secondSquared)));
         }
@@ -77,11 +91,10 @@ public static class CosineSimilarityStringUtil
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static double Accumulate(ReadOnlySpan<char> span, ref TokenMap counts,
-        bool second, out double dotProduct)
+        bool second, out double dotProduct, int index, bool shared = false)
     {
         double squared = 0;
         dotProduct = 0;
-        var index = 0;
 
         while (index < span.Length)
         {
@@ -115,6 +128,7 @@ public static class CosineSimilarityStringUtil
 
             // Incrementing a frequency from n to n+1 adds 2n+1 to its squared magnitude.
             ref int count = ref (second ? ref pair.Second : ref pair.First);
+            int before = count;
             squared += 2d * count + 1;
             count++;
 
@@ -150,6 +164,12 @@ public static class CosineSimilarityStringUtil
                     }
                 }
             }
+
+            // Shared frequencies seed both vectors. Each tail then contributes against the other side.
+            if (shared)
+                pair.Second = pair.First;
+            else if (!second && pair.Second != 0)
+                dotProduct += (double)(count - before) * pair.Second;
         }
 
         return squared;

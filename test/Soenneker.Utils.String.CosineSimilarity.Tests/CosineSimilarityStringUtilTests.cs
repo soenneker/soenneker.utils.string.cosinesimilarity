@@ -13,6 +13,32 @@ public class CosineSimilarityStringUtilTests : HostedUnitTest
     }
 
     [Test]
+    [Arguments(64)]
+    [Arguments(65)]
+    [Arguments(513)]
+    public void Shared_words_also_appearing_after_the_split_count_correctly(int length)
+    {
+        string prefix = string.Join(" ", System.Linq.Enumerable.Range(0, length));
+        string first = prefix + "  0 0 apple";
+        string second = prefix + "  1 1 apricot";
+        double expected = (length + 4d) / (System.Math.Sqrt(length + 9d) * System.Math.Sqrt(length + 9d));
+
+        CosineSimilarityStringUtil.CalculateSimilarity(first, second).Should().Be(expected);
+        CosineSimilarityStringUtil.CalculateSimilarity(second, first).Should().Be(expected);
+    }
+
+    [Test]
+    public void A_partial_word_at_the_split_remains_distinct()
+    {
+        string word = new string('x', 130);
+        string first = word + " repeat repeat item";
+        string second = word + " repeat repeat items";
+        double expected = 5d / (System.Math.Sqrt(6d) * System.Math.Sqrt(6d));
+
+        CosineSimilarityStringUtil.CalculateSimilarity(first, second).Should().Be(expected);
+    }
+
+    [Test]
     [Arguments(24)]
     [Arguments(25)]
     [Arguments(513)]
